@@ -309,6 +309,7 @@ function pintaLogin(msj, tipo){
   apiCrudo({ action: "info" }).then(function(r){
     if(!r || !r.ok) return;
     $("#titulo").textContent = r.titulo; document.title = r.titulo;
+    N_EXAMEN = Number(r.preguntas) || 0;
     $("#pie").textContent = r.preguntas + " preguntas · " + r.minutos + " minutos · un solo intento";
   }).catch(function(e){ if(e && e.message === "SIN_SERVIDOR") $("#lgMsg").innerHTML = "<div class='aviso warn'>" + esc(mensajeRed(e)) + "</div>"; });
 }
@@ -584,11 +585,11 @@ function admCsv(){
   var filas = ADM.tabla.filter(esDR).concat(ADM.tabla.filter(esInvitado));
   /* Una columna por pregunta (1 = correcta, 0 = no correcta), cuando el servidor manda las respuestas */
   var ids = filas.some(conRespuestas) ? ADM.preguntas.map(function(q){ return q.id; }) : [];
-  var lin = [["Dirección o área", "Usuario", "Tipo", "Estado", "Calificación", "Aciertos", "Total", "Aprobado", "Minutos", "Inicio", "Fin", "Tiempo final"].concat(ids).map(c).join(",")];
+  var lin = [["Dirección o área", "Usuario", "Tipo", "Estado", "Calificación", "Aciertos", "Total", "Aprobado", "Minutos", "Inicio", "Fin", "Calificación final"].concat(ids).map(c).join(",")];
   filas.forEach(function(x){
-    var d = decFinal(x), porId = {};
+    var cf = cenFinal(x), porId = {};
     if(conRespuestas(x)) x.resp.forEach(function(r){ porId[r.id] = r.b ? 1 : 0; });
-    lin.push([x.direccion, x.usuario, esInvitado(x) ? "Invitado" : "Dirección de Recaudación", x.estado, x.calificacion, x.aciertos, x.total, x.aprobado, x.minutos, x.inicio, x.fin, d === null ? "" : d / 10].concat(ids.map(function(id){ return porId[id] === undefined ? "" : porId[id]; })).map(c).join(","));
+    lin.push([x.direccion, x.usuario, esInvitado(x) ? "Invitado" : "Dirección de Recaudación", x.estado, x.calificacion, x.aciertos, x.total, x.aprobado, x.minutos, x.inicio, x.fin, cf === null ? "" : cf / 100].concat(ids.map(function(id){ return porId[id] === undefined ? "" : porId[id]; })).map(c).join(","));
   });
   guardaArchivo(new Blob(["\ufeff" + lin.join("\r\n")], { type: "text/csv;charset=utf-8" }), "Resultados examen circulares 2027.csv");
 }
@@ -620,24 +621,45 @@ function pintaDetalle(){
 /* ======================== tabla de posiciones ======================== */
 var POS_IMG = null;
 function corto(d){ return String(d).replace(/^Dirección de Recaudación de /, ""); }
-/* Regla de la tabla: tiempo final = tiempo utilizado + MIN_ERROR minutos por cada respuesta no correcta (las que quedaron sin contestar
-   también cuentan). Gana el menor tiempo final. El peso se cambia en config.js con window.EX_MIN_POR_ERROR. */
-var MIN_ERROR = (typeof window.EX_MIN_POR_ERROR === "number" && isFinite(window.EX_MIN_POR_ERROR) && window.EX_MIN_POR_ERROR >= 0) ? window.EX_MIN_POR_ERROR : 10;
+/* Regla de la tabla. Calificación final, del 1 al 10: se parte de 10, cada respuesta no correcta resta 10 entre el número de preguntas (las
+   que quedaron sin contestar también cuentan) y cada minuto utilizado resta lo que pesa una respuesta no correcta entre MIN_ERROR. Con 20
+   preguntas y MIN_ERROR = 10: 0.5 por respuesta no correcta y 0.05 por minuto. Gana la calificación final más alta.
+   Es la regla anterior (tiempo utilizado más MIN_ERROR minutos por respuesta no correcta) expresada como calificación, así que el orden es
+   el mismo. MIN_ERROR son los minutos que pesan lo mismo que una respuesta no correcta; se cambia en config.js con window.EX_MIN_POR_ERROR. */
+var MIN_ERROR = (typeof window.EX_MIN_POR_ERROR === "number" && isFinite(window.EX_MIN_POR_ERROR) && window.EX_MIN_POR_ERROR > 0) ? window.EX_MIN_POR_ERROR : 10;
 function malasDe(x){ return Math.max(0, Number(x.total) - Number(x.aciertos)); }
-/* Tiempo final en décimas de minuto, para comparar números enteros. Sin intento terminado: null */
+/* Tiempo utilizado más MIN_ERROR minutos por respuesta no correcta, en décimas de minuto. Sin intento terminado: null */
 function decFinal(x){
   if(x.minutos === null || x.minutos === undefined || x.aciertos === null || x.aciertos === undefined) return null;
   return Math.round(Number(x.minutos) * 10) + Math.round(MIN_ERROR * 10) * malasDe(x);
 }
+/* Lo que resta cada respuesta no correcta y cada minuto en un examen de "total" preguntas */
+function restaError(total){ return 10 / total; }
+function restaMinuto(total){ return 10 / total / MIN_ERROR; }
+/* Calificación final en centésimas (de 100 a 1000), para ordenar y empatar con números enteros. Sin intento terminado: null */
+function cenFinal(x){
+  var d = decFinal(x), total = Number(x.total);
+  if(d === null || !(total > 0)) return null;
+  return Math.max(100, Math.min(1000, Math.round(1000 - (1000 * d) / (total * MIN_ERROR * 10))));
+}
+/* Número de preguntas del examen: el de quien ya lo inició o, si nadie lo ha hecho, el que anuncia la pantalla de entrada */
+var N_EXAMEN = 0;
+function totalExamen(){
+  var f = ADM.tabla.filter(function(x){ return Number(x.total) > 0; })[0];
+  return f ? Number(f.total) : (N_EXAMEN || (ADM.preguntas && ADM.preguntas.length) || 20);
+}
+function hasta3(v){ return Number(Number(v).toFixed(3)).toLocaleString("es-MX", { maximumFractionDigits: 3 }); }
+function reglaPos(total){
+  return ["Calificación final del 1 al 10: se parte de 10, cada respuesta no correcta resta " + hasta3(restaError(total)) + " y cada minuto utilizado resta " + hasta3(restaMinuto(total)) + ".", "Gana la calificación final más alta."];
+}
 /* Ordena a un grupo con la regla de la tabla y aparta a quienes no han terminado */
 function listaPos(t){
-  var listo = function(x){ return (x.estado === "entregado" || x.estado === "tiempo agotado") && decFinal(x) !== null; };
-  var orden = t.filter(listo).map(function(x){ return { x: x, dec: decFinal(x) }; })
-    .sort(function(a, b){ return (a.dec - b.dec) || (b.x.aciertos - a.x.aciertos) || corto(a.x.direccion).localeCompare(corto(b.x.direccion), "es"); });
+  var listo = function(x){ return (x.estado === "entregado" || x.estado === "tiempo agotado") && cenFinal(x) !== null; };
+  var orden = t.filter(listo).map(function(x){ return { x: x, cen: cenFinal(x) }; })
+    .sort(function(a, b){ return (b.cen - a.cen) || (b.x.aciertos - a.x.aciertos) || corto(a.x.direccion).localeCompare(corto(b.x.direccion), "es"); });
   var pos = 0, lista = orden.map(function(o, i){
-    if(i === 0 || o.dec !== orden[i - 1].dec) pos = i + 1;
-    var malas = malasDe(o.x);
-    return { pos: pos, nombre: corto(o.x.direccion), cal: o.x.calificacion, aciertos: o.x.aciertos, total: o.x.total, min: o.x.minutos, malas: malas, pena: Math.round(MIN_ERROR * 10) * malas / 10, fin: o.dec / 10 };
+    if(i === 0 || o.cen !== orden[i - 1].cen) pos = i + 1;
+    return { pos: pos, nombre: corto(o.x.direccion), cal: o.x.calificacion, aciertos: o.x.aciertos, total: o.x.total, min: o.x.minutos, malas: malasDe(o.x), fin: o.cen / 100 };
   });
   var falta = t.filter(function(x){ return !listo(x); }).map(function(x){ return corto(x.direccion) + (x.estado === "en curso" ? " (presentando)" : ""); });
   return { lista: lista, falta: falta };
@@ -648,39 +670,37 @@ function posiciones(){
   var t = ADM.tabla.filter(esDR), d = listaPos(t), inv = ADM.tabla.filter(esInvitado);
   var enCurso = t.some(function(x){ return x.estado === "en curso"; });
   var fin = !enCurso && (d.falta.length === 0 || !!ADM.cerrado);
-  return { lista: d.lista, falta: d.falta, corte: fin ? "Resultados finales" : "Avance al " + ADM.ahoraCorta, inv: inv.length ? listaPos(inv) : null };
+  return { lista: d.lista, falta: d.falta, corte: fin ? "Resultados finales" : "Avance al " + ADM.ahoraCorta, inv: inv.length ? listaPos(inv) : null, regla: reglaPos(totalExamen()) };
 }
-var REGLA_1 = "Tiempo final = tiempo utilizado + " + num(MIN_ERROR) + " min por cada respuesta no correcta.", REGLA_2 = "Gana el menor tiempo final.";
-var REGLA_POS = REGLA_1 + " " + REGLA_2;
-/* "19 de 20 aciertos · 12.4 min + 10 min": lo que se contestó bien, el tiempo utilizado y lo que se suma por las no correctas */
-function tiemposPos(x){ return num(x.min) + " min" + (x.malas ? " + " + num(x.pena) + " min" : ""); }
+/* "19 de 20 aciertos · 12.4 min": los dos datos de los que sale la calificación final */
+function tiemposPos(x){ return num(x.min) + " min"; }
 function detallePos(x){ return x.aciertos + " de " + x.total + " aciertos · " + tiemposPos(x); }
 function textoPosiciones(){
   var p = posiciones(), med = ["\ud83e\udd47", "\ud83e\udd48", "\ud83e\udd49"], L = [];
   L.push("\ud83c\udfc6 *" + ADM.titulo + "*");
   L.push("Tabla de posiciones. " + p.corte);
   L.push("");
-  p.lista.forEach(function(x){ L.push((x.pos <= 3 ? med[x.pos - 1] + " *" + x.nombre + "*" : x.pos + ". " + x.nombre) + " · " + num(x.fin, 1) + " min · " + x.aciertos + " de " + x.total + (x.malas ? " (" + num(x.min) + " + " + num(x.pena) + ")" : "")); });
+  p.lista.forEach(function(x){ L.push((x.pos <= 3 ? med[x.pos - 1] + " *" + x.nombre + "*" : x.pos + ". " + x.nombre) + " · " + num(x.fin, 2) + " · " + x.aciertos + " de " + x.total + " en " + num(x.min) + " min"); });
   if(!p.lista.length) L.push("Todavía nadie ha presentado el examen.");
   if(p.falta.length){ L.push(""); L.push("\u23f3 *Sin presentar:* " + p.falta.join(", ")); }
-  L.push(""); L.push(REGLA_POS);
+  L.push(""); L.push(p.regla.join(" "));
   return L.join("\n");
 }
 function pintaPosiciones(){
   var p = posiciones();
   var filasDe = function(lista, podio){ return lista.map(function(x){
-    return "<li class='" + (podio && x.pos <= 3 ? "top" : "") + "'><span class='pn'><span class='sr'>Lugar </span>" + x.pos + "</span><span class='pd'><b>" + esc(x.nombre) + "</b><span class='pdd'><span class='nw'>" + x.aciertos + " de " + x.total + " aciertos</span><span class='pt'> · </span><span class='nw'>" + esc(tiemposPos(x)) + "</span></span></span><span class='pc'><span class='sr'>Tiempo final </span>" + num(x.fin, 1) + "<small> min</small></span></li>";
+    return "<li class='" + (podio && x.pos <= 3 ? "top" : "") + "'><span class='pn'><span class='sr'>Lugar </span>" + x.pos + "</span><span class='pd'><b>" + esc(x.nombre) + "</b><span class='pdd'><span class='nw'>" + x.aciertos + " de " + x.total + " aciertos</span><span class='pt'> · </span><span class='nw'>" + esc(tiemposPos(x)) + "</span></span></span><span class='pc'><span class='sr'>Calificación final </span>" + num(x.fin, 2) + "</span></li>";
   }).join(""); };
   var filas = filasDe(p.lista, true);
   var invitados = !p.inv ? "" : "<div class='tarjeta invpos'><h3>Invitados</h3><p class='ayuda'>Presentan el mismo examen y se ordenan con la misma regla. No entran en la tabla de las Direcciones ni salen en la imagen o en el texto para compartir.</p>" +
-    (p.inv.lista.length ? "<div class='poscab' aria-hidden='true'><span>Área</span><span>Tiempo final</span></div><ol class='pos'>" + filasDe(p.inv.lista, false) + "</ol>" : "<div class='aviso info'>Ningún invitado ha presentado el examen todavía.</div>") +
+    (p.inv.lista.length ? "<div class='poscab' aria-hidden='true'><span>Área</span><span>Calificación final</span></div><ol class='pos'>" + filasDe(p.inv.lista, false) + "</ol>" : "<div class='aviso info'>Ningún invitado ha presentado el examen todavía.</div>") +
     (p.inv.falta.length ? "<p class='falta'><b>Sin presentar:</b> " + esc(p.inv.falta.join(", ")) + "</p>" : "") + "</div>";
   POS_IMG = null;
   pinta("<div class='medio'><div class='acciones' style='margin-top:0'><button class='btn chico' type='button' data-act='admVerSeg'>Volver al seguimiento</button><button class='btn chico' type='button' data-act='admRefrescar'>Actualizar resultados</button></div>" +
     "<div class='tarjeta podio'><div class='tema'>" + esc(ADM.titulo) + "</div><h2>Tabla de posiciones</h2><p class='sub'>" + esc(p.corte) + "</p>" +
-    (p.lista.length ? "<div class='poscab' aria-hidden='true'><span>Dirección</span><span>Tiempo final</span></div><ol class='pos'>" + filas + "</ol>" : "<div class='aviso info'>Todavía nadie ha presentado el examen. Aquí aparecerán los lugares conforme vayan entregando.</div>") +
+    (p.lista.length ? "<div class='poscab' aria-hidden='true'><span>Dirección</span><span>Calificación final</span></div><ol class='pos'>" + filas + "</ol>" : "<div class='aviso info'>Todavía nadie ha presentado el examen. Aquí aparecerán los lugares conforme vayan entregando.</div>") +
     (p.falta.length ? "<p class='falta'><b>Sin presentar:</b> " + esc(p.falta.join(", ")) + "</p>" : "") +
-    "<p class='ayuda'>" + REGLA_1 + " <br>" + REGLA_2 + "</p></div>" +
+    "<p class='ayuda'>" + esc(p.regla[0]) + " <br>" + esc(p.regla[1]) + "</p></div>" +
     "<div class='acciones'><button class='btn pri' type='button' data-act='posImagen' id='bPosImg' disabled>Preparando imagen…</button><button class='btn' type='button' data-act='posCopiar'>Copiar texto para WhatsApp</button></div>" +
     "<div id='posMsg' role='status'></div><div id='posPrev'></div>" + invitados + "</div>");
   imagenPosiciones(p).then(function(r){
@@ -704,7 +724,7 @@ function imagenPosiciones(p){
     g.font = F(400, 30);
     var lf = p.falta.length ? partirTexto(g, "Sin presentar: " + p.falta.join(", "), W - 2 * M) : [];
     g.font = F(400, 24);
-    var lr = partirTexto(g, REGLA_1, W - 2 * M).concat(partirTexto(g, REGLA_2, W - 2 * M));
+    var lr = partirTexto(g, p.regla[0], W - 2 * M).concat(partirTexto(g, p.regla[1], W - 2 * M));
     var filas = Math.max(1, p.lista.length);
     c.width = W; c.height = M + 30 + 78 + 52 + 40 + filas * ALTO + (lf.length ? 56 + lf.length * 44 : 16) + 52 + (lr.length - 1) * 34 + M - 24;
     g = c.getContext("2d"); g.fillStyle = "#ffffff"; g.fillRect(0, 0, c.width, c.height); g.textBaseline = "alphabetic"; g.textAlign = "left";
@@ -712,7 +732,7 @@ function imagenPosiciones(p){
     g.fillStyle = "#3A5A80"; g.font = F(700, 28); g.fillText(String(ADM.titulo).toUpperCase(), M, y);
     y += 78; g.fillStyle = "#1d1d2b"; g.font = F(800, 64); g.fillText("Tabla de posiciones", M, y);
     y += 52; g.fillStyle = "#5d5d6c"; g.font = F(400, 30); g.fillText(p.corte, M, y);
-    if(p.lista.length){ g.textAlign = "right"; g.font = F(700, 22); g.fillText("TIEMPO FINAL", W - M, y); g.textAlign = "left"; }
+    if(p.lista.length){ g.textAlign = "right"; g.font = F(700, 22); g.fillText("CALIFICACIÓN FINAL", W - M, y); g.textAlign = "left"; }
     y += 40;
     if(!p.lista.length){
       g.strokeStyle = "#e3e3e8"; g.lineWidth = 2; g.beginPath(); g.moveTo(M, y); g.lineTo(W - M, y); g.stroke();
@@ -727,9 +747,7 @@ function imagenPosiciones(p){
       g.fillStyle = top ? "#ffffff" : "#1d1d2b"; g.font = F(700, 28); g.textAlign = "center"; g.fillText(String(x.pos), cx, cy + 10);
       g.textAlign = "left"; g.fillStyle = "#1d1d2b"; g.font = F(700, 36); g.fillText(x.nombre, M + 88, y + 50);
       g.fillStyle = "#5d5d6c"; g.font = F(400, 24); g.fillText(detallePos(x), M + 88, y + 86);
-      g.textAlign = "right"; g.fillStyle = "#5d5d6c"; g.font = F(600, 26); g.fillText("min", W - M, y + 72);
-      var wm = g.measureText("min").width;
-      g.fillStyle = "#2B4563"; g.font = F(800, 52); g.fillText(num(x.fin, 1), W - M - wm - 12, y + 72);
+      g.textAlign = "right"; g.fillStyle = "#2B4563"; g.font = F(800, 52); g.fillText(num(x.fin, 2), W - M, y + 72);
       g.textAlign = "left"; y += ALTO;
     });
     g.strokeStyle = "#e3e3e8"; g.lineWidth = 2; g.beginPath(); g.moveTo(M, y); g.lineTo(W - M, y); g.stroke();
