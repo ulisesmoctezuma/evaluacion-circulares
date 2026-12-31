@@ -137,8 +137,8 @@ legend{padding:0;width:100%}
 .ficha span{font-size:12px;color:var(--soft)}
 .acciones{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
 .tabla{width:100%;border-collapse:collapse;font-size:14px;margin-top:16px}
-.tabla th{text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--soft);padding:8px 10px;border-bottom:2px solid var(--line);white-space:nowrap}
-.tabla td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
+.tabla th{text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--soft);padding:8px;border-bottom:2px solid var(--line);white-space:nowrap}
+.tabla td{padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
 .tabla td.n,.tabla th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .tabla td.fijo{white-space:nowrap}
 .rodar{overflow-x:auto;position:relative}
@@ -149,6 +149,21 @@ legend{padding:0;width:100%}
 .est.e-sin{color:var(--soft)}
 .barrita{height:6px;background:var(--line);border-radius:3px;min-width:80px;overflow:hidden}
 .barrita i{display:block;height:100%;background:var(--marca)}
+.est.e-mal{background:var(--errBg);border-color:var(--errBd);color:var(--err)}
+.tabla .enlace{font-size:13px}
+
+/* ---------- respuestas de una persona ---------- */
+.rps{list-style:none;margin:12px 0 0;padding:0}
+.rps li{padding:16px 0;border-top:1px solid var(--line)}
+.rps li:first-child{border-top:0;padding-top:4px}
+.rpc{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--soft)}
+.rpq{font-weight:600;margin-top:8px}
+.rpl{margin-top:8px;font-size:14px}
+.rpl b{display:block;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--soft)}
+.rpl.mal span{color:#7a1711}
+.rpl.bien span{color:#0a5a3a}
+.rpq,.rpl,.rps .ayuda{overflow-wrap:anywhere}
+.grupo{margin-top:24px}
 
 /* ---------- tabla de posiciones ---------- */
 .podio{margin-top:16px}
@@ -201,6 +216,7 @@ legend{padding:0;width:100%}
   .cifra{font-size:48px}
   .pdd .nw{display:block}
   .pdd .pt{display:none}
+  .tabla .enlace{min-height:44px}
 }
 @media (max-width:420px){ .celdas{grid-template-columns:repeat(5,1fr)} }
 @media (prefers-reduced-motion:reduce){ *{transition:none !important;animation:none !important} }
@@ -485,7 +501,9 @@ function etEstado(e){
   return "<span class='est " + m[0] + "'>" + esc(m[1]) + "</span>";
 }
 var VISTA_ADM = "seg";
-function pintaAdmin(){ if(VISTA_ADM === "pos") pintaPosiciones(); else pintaSeguimiento(); }
+function pintaAdmin(){ if(VISTA_ADM === "pos") pintaPosiciones(); else if(VISTA_ADM === "det") pintaDetalle(); else pintaSeguimiento(); }
+/* El servidor manda las respuestas de cada persona desde su versión r2. Con una versión anterior, la página funciona igual y solo no ofrece verlas */
+function conRespuestas(x){ return !!(x && Object.prototype.toString.call(x.resp) === "[object Array]" && x.resp.length); }
 function pintaSeguimiento(){
   var todos = ADM.tabla.filter(function(x){ return !x.prueba; }).concat(ADM.tabla.filter(function(x){ return x.prueba; }));
   var t = todos.filter(function(x){ return !x.prueba; }), fin = t.filter(function(x){ return x.calificacion !== null && x.calificacion !== undefined; });
@@ -494,16 +512,20 @@ function pintaSeguimiento(){
   var apr = fin.filter(function(x){ return x.aprobado === "SI"; }).length;
   var filas = todos.map(function(x){
     var terminado = x.estado === "entregado" || x.estado === "tiempo agotado";
-    return "<tr><td><b>" + esc(String(x.direccion).replace(/^Dirección de Recaudación de /, "")) + "</b>" + (x.prueba ? " <span class='est'>No cuenta</span>" : "") + "<br><span class='ayuda'>" + esc(x.usuario) + "</span></td><td>" + etEstado(x.estado) +
+    return "<tr><td><b>" + esc(String(x.direccion).replace(/^Dirección de Recaudación de /, "")) + "</b>" + (x.prueba ? " <span class='est'>No cuenta</span>" : "") + "<br><span class='ayuda'>" + esc(x.usuario) + "</span>" +
+      (conRespuestas(x) ? "<br><button class='enlace' type='button' data-act='admVerDet' data-u='" + esc(x.usuario) + "'>Ver respuestas<span class='sr'> de " + esc(corto(x.direccion)) + "</span></button>" : "") + "</td><td>" + etEstado(x.estado) +
       (x.estado === "en curso" ? "<br><span class='ayuda'>Le quedan " + mmss(x.restante) + "</span>" : "") + "</td>" +
       "<td class='n'>" + (terminado ? "<b>" + num(x.calificacion) + "</b>" + (x.aprobado ? "<br><span class='ayuda'>" + (x.aprobado === "SI" ? "Aprobado" : "No aprobado") + "</span>" : "") : "-") + "</td>" +
       "<td class='n'>" + (terminado ? x.aciertos + " de " + x.total : "-") + "</td><td class='n'>" + (terminado ? num(x.minutos) + " min" : "-") + "</td>" +
-      "<td class='fijo'>" + (x.inicio ? esc(x.inicio) : "-") + "</td>" +
+      "<td class='fijo'>" + (x.inicio ? esc(x.inicio).replace(" ", "<br>") : "-") + "</td>" +
       "<td class='fijo'>" + (x.estado === "sin iniciar" ? "" : "<button class='btn chico' type='button' data-act='admPedirReinicio' data-u='" + esc(x.usuario) + "' data-d='" + esc(x.direccion) + "'>Reiniciar intento</button>") + "</td></tr>";
   }).join("");
+  /* Quiénes no acertaron cada pregunta (sin el usuario de prueba) */
+  var fallaron = {};
+  t.forEach(function(x){ if(conRespuestas(x)) x.resp.forEach(function(r){ if(!r.b) (fallaron[r.id] = fallaron[r.id] || []).push(corto(x.direccion)); }); });
   var pre = ADM.preguntas.slice().sort(function(a, b){ return (a.n ? a.bien / a.n : 2) - (b.n ? b.bien / b.n : 2); }).map(function(q){
     var p = q.n ? Math.round(q.bien * 100 / q.n) : null;
-    return "<tr><td>" + esc(q.texto) + "<br><span class='ayuda'>" + esc(q.fundamento) + "</span></td><td class='n'>" + (p === null ? "-" : q.bien + " de " + q.n) + "</td><td>" + (p === null ? "" : "<div class='barrita' role='img' aria-label='" + p + " por ciento de aciertos'><i style='width:" + p + "%'></i></div><span class='ayuda'>" + p + " %</span>") + "</td></tr>";
+    return "<tr><td>" + esc(q.texto) + "<br><span class='ayuda'>" + esc(q.fundamento) + "</span>" + (fallaron[q.id] ? "<br><span class='ayuda'><b>No acertaron:</b> " + esc(fallaron[q.id].join(", ")) + "</span>" : "") + "</td><td class='n'>" + (p === null ? "-" : q.bien + " de " + q.n) + "</td><td>" + (p === null ? "" : "<div class='barrita' role='img' aria-label='" + p + " por ciento de aciertos'><i style='width:" + p + "%'></i></div><span class='ayuda'>" + p + " %</span>") + "</td></tr>";
   }).join("");
   pinta("<div class='tarjeta'><h2>Resultados del examen</h2><p class='sub'>Actualizado el " + esc(ADM.ahora) + " · Tiempo límite: " + ADM.minutos + " min" + (ADM.aprobatoria === null ? "" : " · Mínimo aprobatorio: " + num(ADM.aprobatoria)) + "</p>" +
     "<p class='ayuda'>" + (ADM.abre || ADM.cierra ? (ADM.abre ? "Se puede iniciar desde el " + esc(ADM.abre) : "Se puede iniciar desde ahora") + (ADM.cierra ? " y hasta el " + esc(ADM.cierra) : ", sin fecha de cierre") + " (hora de Quintana Roo)." : "Sin fecha de apertura ni de cierre: se puede presentar en cualquier momento. Las fechas se ponen en la hoja Config.") + "</p>" +
@@ -541,9 +563,40 @@ function puedeCompartir(archivo){ try{ return !!(archivo && navigator.canShare &
 /*ARCHIVOS-FIN*/
 function admCsv(){
   var c = function(v){ v = v === null || v === undefined ? "" : String(v); return '"' + v.replace(/"/g, '""') + '"'; };
-  var lin = [["Dirección", "Usuario", "Estado", "Calificación", "Aciertos", "Total", "Aprobado", "Minutos", "Inicio", "Fin", "Tiempo final"].map(c).join(",")];
-  ADM.tabla.filter(function(x){ return !x.prueba; }).forEach(function(x){ var d = decFinal(x); lin.push([x.direccion, x.usuario, x.estado, x.calificacion, x.aciertos, x.total, x.aprobado, x.minutos, x.inicio, x.fin, d === null ? "" : d / 10].map(c).join(",")); });
+  var filas = ADM.tabla.filter(function(x){ return !x.prueba; });
+  /* Una columna por pregunta (1 = correcta, 0 = no correcta), cuando el servidor manda las respuestas */
+  var ids = filas.some(conRespuestas) ? ADM.preguntas.map(function(q){ return q.id; }) : [];
+  var lin = [["Dirección", "Usuario", "Estado", "Calificación", "Aciertos", "Total", "Aprobado", "Minutos", "Inicio", "Fin", "Tiempo final"].concat(ids).map(c).join(",")];
+  filas.forEach(function(x){
+    var d = decFinal(x), porId = {};
+    if(conRespuestas(x)) x.resp.forEach(function(r){ porId[r.id] = r.b ? 1 : 0; });
+    lin.push([x.direccion, x.usuario, x.estado, x.calificacion, x.aciertos, x.total, x.aprobado, x.minutos, x.inicio, x.fin, d === null ? "" : d / 10].concat(ids.map(function(id){ return porId[id] === undefined ? "" : porId[id]; })).map(c).join(","));
+  });
   guardaArchivo(new Blob(["\ufeff" + lin.join("\r\n")], { type: "text/csv;charset=utf-8" }), "Resultados examen circulares 2027.csv");
+}
+
+/* ===================== respuestas de una persona ===================== */
+var DET_U = "";
+function pintaDetalle(){
+  var x = ADM.tabla.filter(function(t){ return t.usuario === DET_U; })[0];
+  if(!conRespuestas(x)){ VISTA_ADM = "seg"; pintaSeguimiento(); return; }
+  var cat = ADM.catalogo || {}, malas = [], buenas = [];
+  x.resp.forEach(function(r, i){ (r.b ? buenas : malas).push({ r: r, n: i + 1 }); });
+  var una = function(o){
+    var r = o.r, q = cat[r.id], est = r.b ? ["e-entregado", "Correcta"] : (r.e ? ["e-mal", "Incorrecta"] : ["e-agotado", "Sin responder"]);
+    var cab = "<div class='rpc'><span>Pregunta " + o.n + "</span><span class='est " + est[0] + "'>" + est[1] + "</span></div>";
+    if(!q) return "<li>" + cab + "<p class='rpq'>Esta pregunta ya no está en la hoja de preguntas (" + esc(r.id) + ").</p></li>";
+    var eligio = r.e && q[r.e] ? "<p class='rpl" + (r.b ? " bien" : " mal") + "'><b>Respondió</b><span>" + esc(q[r.e]) + "</span></p>" : "<p class='rpl'><b>Respondió</b><span>No la respondió.</span></p>";
+    var correcta = !r.b && q.correcta && q[q.correcta] ? "<p class='rpl bien'><b>Respuesta correcta</b><span>" + esc(q[q.correcta]) + "</span></p>" : "";
+    return "<li>" + cab + "<p class='rpq'>" + esc(q.texto) + "</p>" + eligio + correcta + "<p class='ayuda'>" + esc(q.fundamento) + "</p></li>";
+  };
+  var resumen = x.aciertos + " de " + x.total + " aciertos · Calificación " + num(x.calificacion) + (x.aprobado ? " · " + (x.aprobado === "SI" ? "Aprobado" : "No aprobado") : "") + " · " + num(x.minutos) + " min";
+  pinta("<div class='medio'><div class='acciones' style='margin-top:0'><button class='btn chico' type='button' data-act='admVerSeg'>Volver al seguimiento</button></div>" +
+    "<div class='tarjeta podio'><div class='tema'>Respuestas del examen</div><h2>" + esc(corto(x.direccion)) + "</h2>" +
+    "<p class='sub'>" + esc(resumen) + "</p><p class='ayuda'>" + (x.estado === "tiempo agotado" ? "Se le terminó el tiempo el " : "Entregado el ") + esc(x.fin) + "." + (x.prueba ? " Es el usuario de prueba: no cuenta en los totales." : "") + " El número de cada pregunta es el que tuvo en su examen, porque el orden cambia para cada persona.</p>" +
+    "<div class='grupo'><h3>Incorrectas o sin responder (" + malas.length + ")</h3>" + (malas.length ? "<ul class='rps'>" + malas.map(una).join("") + "</ul>" : "<div class='aviso ok'>Contestó bien todas las preguntas.</div>") + "</div>" +
+    "<div class='grupo'><h3>Correctas (" + buenas.length + ")</h3>" + (buenas.length ? "<ul class='rps'>" + buenas.map(una).join("") + "</ul>" : "<div class='aviso info'>No tuvo respuestas correctas.</div>") + "</div></div>" +
+    "<div class='acciones'><button class='btn' type='button' data-act='admVerSeg'>Volver al seguimiento</button></div></div>");
 }
 
 /* ======================== tabla de posiciones ======================== */
@@ -700,6 +753,7 @@ document.addEventListener("click", function(ev){
   if(a === "admCsv"){ admCsv(); return; }
   if(a === "admVerPos"){ VISTA_ADM = "pos"; pintaAdmin(); return; }
   if(a === "admVerSeg"){ VISTA_ADM = "seg"; pintaAdmin(); return; }
+  if(a === "admVerDet"){ DET_U = b.getAttribute("data-u"); VISTA_ADM = "det"; pintaAdmin(); return; }
   if(a === "posImagen"){ posImagen(); return; }
   if(a === "posCopiar"){ posCopiar(); return; }
   if(a === "admPedirReinicio"){ admPedirReinicio(b); return; }
