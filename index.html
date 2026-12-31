@@ -150,6 +150,9 @@ legend{padding:0;width:100%}
 .barrita{height:6px;background:var(--line);border-radius:3px;min-width:80px;overflow:hidden}
 .barrita i{display:block;height:100%;background:var(--marca)}
 .est.e-mal{background:var(--errBg);border-color:var(--errBd);color:var(--err)}
+.est.e-inv{background:var(--marcaBg);border-color:var(--marcaBd);color:var(--marcaD)}
+.fichas.c5{grid-template-columns:repeat(5,1fr)}
+.resm{display:none}
 .tabla .enlace{font-size:13px}
 
 /* ---------- respuestas de una persona ---------- */
@@ -180,6 +183,7 @@ legend{padding:0;width:100%}
 .poscab + .pos{margin-top:8px}
 .nw{white-space:nowrap}
 .falta{margin-top:4px;padding-top:16px;border-top:1px solid var(--line)}
+.invpos{margin-top:24px}
 .copia{width:100%;min-height:200px;margin-top:8px;padding:12px;border:1px solid var(--lineM);border-radius:8px;font:inherit;font-size:14px}
 .previa{margin-top:24px}
 .previa img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:8px;margin-top:8px}
@@ -206,7 +210,10 @@ legend{padding:0;width:100%}
   .preg{font-size:17px}
   .celdas{grid-template-columns:repeat(10,1fr)}
   .celdas button{min-height:44px}
-  .fichas{grid-template-columns:repeat(2,1fr)}
+  .fichas,.fichas.c5{grid-template-columns:repeat(2,1fr)}
+  .tabla .cm{display:none}
+  .resm{display:block;margin-top:6px;font-size:12px;color:var(--soft);white-space:nowrap}
+  .resm b{display:block;font-size:20px;font-weight:800;line-height:1.15;color:var(--ink);font-variant-numeric:tabular-nums}
   .btn.chico{min-height:44px}
   .conojo button{top:2px;right:2px}
   .quien .enlace{min-height:44px}
@@ -504,23 +511,33 @@ var VISTA_ADM = "seg";
 function pintaAdmin(){ if(VISTA_ADM === "pos") pintaPosiciones(); else if(VISTA_ADM === "det") pintaDetalle(); else pintaSeguimiento(); }
 /* El servidor manda las respuestas de cada persona desde su versión r2. Con una versión anterior, la página funciona igual y solo no ofrece verlas */
 function conRespuestas(x){ return !!(x && Object.prototype.toString.call(x.resp) === "[object Array]" && x.resp.length); }
+/* Quién es quién en el panel. El usuario de prueba (rol "prueba" en la hoja Usuarios) no cuenta. Los invitados (rol "invitado") presentan el
+   mismo examen y cuentan en los resultados, pero no entran en la tabla de posiciones de las Direcciones. El servidor r2 no manda el rol, así
+   que un invitado se reconoce porque cuenta y su nombre no empieza con "Dirección de Recaudación de". Si el servidor manda x.invitado, ese dato manda. */
+function esInvitado(x){ return !x.prueba && (typeof x.invitado === "boolean" ? x.invitado : !/^Dirección de Recaudación de /.test(String(x.direccion))); }
+function esDR(x){ return !x.prueba && !esInvitado(x); }
+function yaTermino(x){ return x.calificacion !== null && x.calificacion !== undefined; }
 function pintaSeguimiento(){
-  var todos = ADM.tabla.filter(function(x){ return !x.prueba; }).concat(ADM.tabla.filter(function(x){ return x.prueba; }));
-  var t = todos.filter(function(x){ return !x.prueba; }), fin = t.filter(function(x){ return x.calificacion !== null && x.calificacion !== undefined; });
+  var dr = ADM.tabla.filter(esDR), inv = ADM.tabla.filter(esInvitado);
+  var todos = dr.concat(inv, ADM.tabla.filter(function(x){ return x.prueba; }));
+  var t = dr.concat(inv), fin = t.filter(yaTermino), finDR = dr.filter(yaTermino), finInv = inv.filter(yaTermino);
   var curso = t.filter(function(x){ return x.estado === "en curso"; }).length;
-  var prom = fin.length ? fin.reduce(function(a, x){ return a + x.calificacion; }, 0) / fin.length : null;
+  var media = function(l){ return l.length ? l.reduce(function(a, x){ return a + x.calificacion; }, 0) / l.length : null; };
+  var prom = media(fin);
   var apr = fin.filter(function(x){ return x.aprobado === "SI"; }).length;
   var filas = todos.map(function(x){
     var terminado = x.estado === "entregado" || x.estado === "tiempo agotado";
-    return "<tr><td><b>" + esc(String(x.direccion).replace(/^Dirección de Recaudación de /, "")) + "</b>" + (x.prueba ? " <span class='est'>No cuenta</span>" : "") + "<br><span class='ayuda'>" + esc(x.usuario) + "</span>" +
+    return "<tr><td><b>" + esc(corto(x.direccion)) + "</b>" + (x.prueba ? " <span class='est'>No cuenta</span>" : (esInvitado(x) ? " <span class='est e-inv'>Invitado</span>" : "")) + "<br><span class='ayuda'>" + esc(x.usuario) + "</span>" +
       (conRespuestas(x) ? "<br><button class='enlace' type='button' data-act='admVerDet' data-u='" + esc(x.usuario) + "'>Ver respuestas<span class='sr'> de " + esc(corto(x.direccion)) + "</span></button>" : "") + "</td><td>" + etEstado(x.estado) +
-      (x.estado === "en curso" ? "<br><span class='ayuda'>Le quedan " + mmss(x.restante) + "</span>" : "") + "</td>" +
-      "<td class='n'>" + (terminado ? "<b>" + num(x.calificacion) + "</b>" + (x.aprobado ? "<br><span class='ayuda'>" + (x.aprobado === "SI" ? "Aprobado" : "No aprobado") + "</span>" : "") : "-") + "</td>" +
-      "<td class='n'>" + (terminado ? x.aciertos + " de " + x.total : "-") + "</td><td class='n'>" + (terminado ? num(x.minutos) + " min" : "-") + "</td>" +
-      "<td class='fijo'>" + (x.inicio ? esc(x.inicio).replace(" ", "<br>") : "-") + "</td>" +
+      (x.estado === "en curso" ? "<br><span class='ayuda'>Le quedan " + mmss(x.restante) + "</span>" : "") +
+      /* En teléfono se ocultan las columnas de números y la de inicio, y la calificación se ve aquí, sin deslizar la tabla */
+      (terminado ? "<span class='resm'><b><span class='sr'>Calificación </span>" + num(x.calificacion) + "</b>" + x.aciertos + " de " + x.total + "<span class='sr'> aciertos</span> · " + num(x.minutos) + " min</span>" : "") + "</td>" +
+      "<td class='n cm'>" + (terminado ? "<b>" + num(x.calificacion) + "</b>" + (x.aprobado ? "<br><span class='ayuda'>" + (x.aprobado === "SI" ? "Aprobado" : "No aprobado") + "</span>" : "") : "-") + "</td>" +
+      "<td class='n cm'>" + (terminado ? x.aciertos + " de " + x.total : "-") + "</td><td class='n cm'>" + (terminado ? num(x.minutos) + " min" : "-") + "</td>" +
+      "<td class='fijo cm'>" + (x.inicio ? esc(x.inicio).replace(" ", "<br>") : "-") + "</td>" +
       "<td class='fijo'>" + (x.estado === "sin iniciar" ? "" : "<button class='btn chico' type='button' data-act='admPedirReinicio' data-u='" + esc(x.usuario) + "' data-d='" + esc(x.direccion) + "'>Reiniciar intento</button>") + "</td></tr>";
   }).join("");
-  /* Quiénes no acertaron cada pregunta (sin el usuario de prueba) */
+  /* Quiénes no acertaron cada pregunta (Direcciones e invitados; sin el usuario de prueba) */
   var fallaron = {};
   t.forEach(function(x){ if(conRespuestas(x)) x.resp.forEach(function(r){ if(!r.b) (fallaron[r.id] = fallaron[r.id] || []).push(corto(x.direccion)); }); });
   var pre = ADM.preguntas.slice().sort(function(a, b){ return (a.n ? a.bien / a.n : 2) - (b.n ? b.bien / b.n : 2); }).map(function(q){
@@ -529,14 +546,15 @@ function pintaSeguimiento(){
   }).join("");
   pinta("<div class='tarjeta'><h2>Resultados del examen</h2><p class='sub'>Actualizado el " + esc(ADM.ahora) + " · Tiempo límite: " + ADM.minutos + " min" + (ADM.aprobatoria === null ? "" : " · Mínimo aprobatorio: " + num(ADM.aprobatoria)) + "</p>" +
     "<p class='ayuda'>" + (ADM.abre || ADM.cierra ? (ADM.abre ? "Se puede iniciar desde el " + esc(ADM.abre) : "Se puede iniciar desde ahora") + (ADM.cierra ? " y hasta el " + esc(ADM.cierra) : ", sin fecha de cierre") + " (hora de Quintana Roo)." : "Sin fecha de apertura ni de cierre: se puede presentar en cualquier momento. Las fechas se ponen en la hoja Config.") + "</p>" +
-    "<div class='fichas'><div class='ficha'><b>" + fin.length + " de " + t.length + "</b><span>Direcciones que ya presentaron</span></div>" +
+    "<div class='fichas" + (inv.length ? " c5" : "") + "'><div class='ficha'><b>" + finDR.length + " de " + dr.length + "</b><span>Direcciones que ya presentaron</span></div>" +
+    (inv.length ? "<div class='ficha'><b>" + finInv.length + " de " + inv.length + "</b><span>Invitados que ya presentaron</span></div>" : "") +
     "<div class='ficha'><b>" + curso + "</b><span>Presentando en este momento</span></div>" +
-    "<div class='ficha'><b>" + (prom === null ? "-" : num(prom)) + "</b><span>Calificación promedio</span></div>" +
+    "<div class='ficha'><b>" + (prom === null ? "-" : num(prom)) + "</b><span>Calificación promedio" + (finDR.length && finInv.length ? " (Direcciones " + num(media(finDR)) + " · invitados " + num(media(finInv)) + ")" : "") + "</span></div>" +
     "<div class='ficha'><b>" + (ADM.aprobatoria === null || !fin.length ? "-" : apr + " de " + fin.length) + "</b><span>Aprobaron</span></div></div>" +
     "<div class='acciones'><button class='btn pri' type='button' data-act='admRefrescar'>Actualizar resultados</button><button class='btn' type='button' data-act='admVerPos'>Ver tabla de posiciones</button><button class='btn' type='button' data-act='admCsv'>Descargar en Excel (CSV)</button>" +
     (ADM.hoja ? "<a class='btn' href='" + esc(ADM.hoja) + "' target='_blank' rel='noopener'>Abrir la hoja de datos</a>" : "") + "</div>" +
     "<div id='admMsg' role='status'></div>" +
-    "<div class='rodar'><table class='tabla'><caption class='sr'>Resultado por Dirección de Recaudación</caption><thead><tr><th scope='col'>Dirección de Recaudación</th><th scope='col'>Estado</th><th scope='col' class='n'>Calificación</th><th scope='col' class='n'>Aciertos</th><th scope='col' class='n'>Tiempo</th><th scope='col'>Inicio</th><th scope='col'><span class='sr'>Acciones</span></th></tr></thead><tbody>" + filas + "</tbody></table></div></div>" +
+    "<div class='rodar'><table class='tabla'><caption class='sr'>Resultado por Dirección de Recaudación" + (inv.length ? " y por invitado" : "") + "</caption><thead><tr><th scope='col'>" + (inv.length ? "Dirección o área" : "Dirección de Recaudación") + "</th><th scope='col'>Estado</th><th scope='col' class='n cm'>Calificación</th><th scope='col' class='n cm'>Aciertos</th><th scope='col' class='n cm'>Tiempo</th><th scope='col' class='cm'>Inicio</th><th scope='col'><span class='sr'>Acciones</span></th></tr></thead><tbody>" + filas + "</tbody></table></div></div>" +
     "<div class='tarjeta'><h3>Aciertos por pregunta</h3><p class='ayuda'>Primero las que más se fallaron, entre quienes ya terminaron.</p>" +
     (fin.length ? "<div class='rodar'><table class='tabla'><thead><tr><th scope='col'>Pregunta</th><th scope='col' class='n'>Aciertos</th><th scope='col'>Porcentaje</th></tr></thead><tbody>" + pre + "</tbody></table></div>" : "<div class='aviso info'>Todavía nadie ha terminado el examen. Aquí aparecerán las preguntas con más errores.</div>") + "</div>", false);
 }
@@ -563,14 +581,14 @@ function puedeCompartir(archivo){ try{ return !!(archivo && navigator.canShare &
 /*ARCHIVOS-FIN*/
 function admCsv(){
   var c = function(v){ v = v === null || v === undefined ? "" : String(v); return '"' + v.replace(/"/g, '""') + '"'; };
-  var filas = ADM.tabla.filter(function(x){ return !x.prueba; });
+  var filas = ADM.tabla.filter(esDR).concat(ADM.tabla.filter(esInvitado));
   /* Una columna por pregunta (1 = correcta, 0 = no correcta), cuando el servidor manda las respuestas */
   var ids = filas.some(conRespuestas) ? ADM.preguntas.map(function(q){ return q.id; }) : [];
-  var lin = [["Dirección", "Usuario", "Estado", "Calificación", "Aciertos", "Total", "Aprobado", "Minutos", "Inicio", "Fin", "Tiempo final"].concat(ids).map(c).join(",")];
+  var lin = [["Dirección o área", "Usuario", "Tipo", "Estado", "Calificación", "Aciertos", "Total", "Aprobado", "Minutos", "Inicio", "Fin", "Tiempo final"].concat(ids).map(c).join(",")];
   filas.forEach(function(x){
     var d = decFinal(x), porId = {};
     if(conRespuestas(x)) x.resp.forEach(function(r){ porId[r.id] = r.b ? 1 : 0; });
-    lin.push([x.direccion, x.usuario, x.estado, x.calificacion, x.aciertos, x.total, x.aprobado, x.minutos, x.inicio, x.fin, d === null ? "" : d / 10].concat(ids.map(function(id){ return porId[id] === undefined ? "" : porId[id]; })).map(c).join(","));
+    lin.push([x.direccion, x.usuario, esInvitado(x) ? "Invitado" : "Dirección de Recaudación", x.estado, x.calificacion, x.aciertos, x.total, x.aprobado, x.minutos, x.inicio, x.fin, d === null ? "" : d / 10].concat(ids.map(function(id){ return porId[id] === undefined ? "" : porId[id]; })).map(c).join(","));
   });
   guardaArchivo(new Blob(["\ufeff" + lin.join("\r\n")], { type: "text/csv;charset=utf-8" }), "Resultados examen circulares 2027.csv");
 }
@@ -593,7 +611,7 @@ function pintaDetalle(){
   var resumen = x.aciertos + " de " + x.total + " aciertos · Calificación " + num(x.calificacion) + (x.aprobado ? " · " + (x.aprobado === "SI" ? "Aprobado" : "No aprobado") : "") + " · " + num(x.minutos) + " min";
   pinta("<div class='medio'><div class='acciones' style='margin-top:0'><button class='btn chico' type='button' data-act='admVerSeg'>Volver al seguimiento</button></div>" +
     "<div class='tarjeta podio'><div class='tema'>Respuestas del examen</div><h2>" + esc(corto(x.direccion)) + "</h2>" +
-    "<p class='sub'>" + esc(resumen) + "</p><p class='ayuda'>" + (x.estado === "tiempo agotado" ? "Se le terminó el tiempo el " : "Entregado el ") + esc(x.fin) + "." + (x.prueba ? " Es el usuario de prueba: no cuenta en los totales." : "") + " El número de cada pregunta es el que tuvo en su examen, porque el orden cambia para cada persona.</p>" +
+    "<p class='sub'>" + esc(resumen) + "</p><p class='ayuda'>" + (x.estado === "tiempo agotado" ? "Se le terminó el tiempo el " : "Entregado el ") + esc(x.fin) + "." + (x.prueba ? " Es el usuario de prueba: no cuenta en los totales." : (esInvitado(x) ? " Es invitado: cuenta en los resultados, pero no entra en la tabla de posiciones de las Direcciones." : "")) + " El número de cada pregunta es el que tuvo en su examen, porque el orden cambia para cada persona.</p>" +
     "<div class='grupo'><h3>Incorrectas o sin responder (" + malas.length + ")</h3>" + (malas.length ? "<ul class='rps'>" + malas.map(una).join("") + "</ul>" : "<div class='aviso ok'>Contestó bien todas las preguntas.</div>") + "</div>" +
     "<div class='grupo'><h3>Correctas (" + buenas.length + ")</h3>" + (buenas.length ? "<ul class='rps'>" + buenas.map(una).join("") + "</ul>" : "<div class='aviso info'>No tuvo respuestas correctas.</div>") + "</div></div>" +
     "<div class='acciones'><button class='btn' type='button' data-act='admVerSeg'>Volver al seguimiento</button></div></div>");
@@ -611,8 +629,8 @@ function decFinal(x){
   if(x.minutos === null || x.minutos === undefined || x.aciertos === null || x.aciertos === undefined) return null;
   return Math.round(Number(x.minutos) * 10) + Math.round(MIN_ERROR * 10) * malasDe(x);
 }
-function posiciones(){
-  var t = ADM.tabla.filter(function(x){ return !x.prueba; });
+/* Ordena a un grupo con la regla de la tabla y aparta a quienes no han terminado */
+function listaPos(t){
   var listo = function(x){ return (x.estado === "entregado" || x.estado === "tiempo agotado") && decFinal(x) !== null; };
   var orden = t.filter(listo).map(function(x){ return { x: x, dec: decFinal(x) }; })
     .sort(function(a, b){ return (a.dec - b.dec) || (b.x.aciertos - a.x.aciertos) || corto(a.x.direccion).localeCompare(corto(b.x.direccion), "es"); });
@@ -622,9 +640,15 @@ function posiciones(){
     return { pos: pos, nombre: corto(o.x.direccion), cal: o.x.calificacion, aciertos: o.x.aciertos, total: o.x.total, min: o.x.minutos, malas: malas, pena: Math.round(MIN_ERROR * 10) * malas / 10, fin: o.dec / 10 };
   });
   var falta = t.filter(function(x){ return !listo(x); }).map(function(x){ return corto(x.direccion) + (x.estado === "en curso" ? " (presentando)" : ""); });
+  return { lista: lista, falta: falta };
+}
+/* La tabla de posiciones es de las Direcciones de Recaudación: es la que sale en la imagen y en el texto para compartir.
+   Los invitados se ordenan aparte, con la misma regla, y solo se ven en pantalla. */
+function posiciones(){
+  var t = ADM.tabla.filter(esDR), d = listaPos(t), inv = ADM.tabla.filter(esInvitado);
   var enCurso = t.some(function(x){ return x.estado === "en curso"; });
-  var fin = !enCurso && (falta.length === 0 || !!ADM.cerrado);
-  return { lista: lista, falta: falta, corte: fin ? "Resultados finales" : "Avance al " + ADM.ahoraCorta };
+  var fin = !enCurso && (d.falta.length === 0 || !!ADM.cerrado);
+  return { lista: d.lista, falta: d.falta, corte: fin ? "Resultados finales" : "Avance al " + ADM.ahoraCorta, inv: inv.length ? listaPos(inv) : null };
 }
 var REGLA_1 = "Tiempo final = tiempo utilizado + " + num(MIN_ERROR) + " min por cada respuesta no correcta.", REGLA_2 = "Gana el menor tiempo final.";
 var REGLA_POS = REGLA_1 + " " + REGLA_2;
@@ -644,9 +668,13 @@ function textoPosiciones(){
 }
 function pintaPosiciones(){
   var p = posiciones();
-  var filas = p.lista.map(function(x){
-    return "<li class='" + (x.pos <= 3 ? "top" : "") + "'><span class='pn'><span class='sr'>Lugar </span>" + x.pos + "</span><span class='pd'><b>" + esc(x.nombre) + "</b><span class='pdd'><span class='nw'>" + x.aciertos + " de " + x.total + " aciertos</span><span class='pt'> · </span><span class='nw'>" + esc(tiemposPos(x)) + "</span></span></span><span class='pc'><span class='sr'>Tiempo final </span>" + num(x.fin, 1) + "<small> min</small></span></li>";
-  }).join("");
+  var filasDe = function(lista, podio){ return lista.map(function(x){
+    return "<li class='" + (podio && x.pos <= 3 ? "top" : "") + "'><span class='pn'><span class='sr'>Lugar </span>" + x.pos + "</span><span class='pd'><b>" + esc(x.nombre) + "</b><span class='pdd'><span class='nw'>" + x.aciertos + " de " + x.total + " aciertos</span><span class='pt'> · </span><span class='nw'>" + esc(tiemposPos(x)) + "</span></span></span><span class='pc'><span class='sr'>Tiempo final </span>" + num(x.fin, 1) + "<small> min</small></span></li>";
+  }).join(""); };
+  var filas = filasDe(p.lista, true);
+  var invitados = !p.inv ? "" : "<div class='tarjeta invpos'><h3>Invitados</h3><p class='ayuda'>Presentan el mismo examen y se ordenan con la misma regla. No entran en la tabla de las Direcciones ni salen en la imagen o en el texto para compartir.</p>" +
+    (p.inv.lista.length ? "<div class='poscab' aria-hidden='true'><span>Área</span><span>Tiempo final</span></div><ol class='pos'>" + filasDe(p.inv.lista, false) + "</ol>" : "<div class='aviso info'>Ningún invitado ha presentado el examen todavía.</div>") +
+    (p.inv.falta.length ? "<p class='falta'><b>Sin presentar:</b> " + esc(p.inv.falta.join(", ")) + "</p>" : "") + "</div>";
   POS_IMG = null;
   pinta("<div class='medio'><div class='acciones' style='margin-top:0'><button class='btn chico' type='button' data-act='admVerSeg'>Volver al seguimiento</button><button class='btn chico' type='button' data-act='admRefrescar'>Actualizar resultados</button></div>" +
     "<div class='tarjeta podio'><div class='tema'>" + esc(ADM.titulo) + "</div><h2>Tabla de posiciones</h2><p class='sub'>" + esc(p.corte) + "</p>" +
@@ -654,7 +682,7 @@ function pintaPosiciones(){
     (p.falta.length ? "<p class='falta'><b>Sin presentar:</b> " + esc(p.falta.join(", ")) + "</p>" : "") +
     "<p class='ayuda'>" + REGLA_1 + " <br>" + REGLA_2 + "</p></div>" +
     "<div class='acciones'><button class='btn pri' type='button' data-act='posImagen' id='bPosImg' disabled>Preparando imagen…</button><button class='btn' type='button' data-act='posCopiar'>Copiar texto para WhatsApp</button></div>" +
-    "<div id='posMsg' role='status'></div><div id='posPrev'></div></div>");
+    "<div id='posMsg' role='status'></div><div id='posPrev'></div>" + invitados + "</div>");
   imagenPosiciones(p).then(function(r){
     POS_IMG = r; var b = $("#bPosImg");
     if(b){ b.disabled = false; b.textContent = puedeCompartir(archivoImagen(r.blob)) ? "Compartir imagen" : "Descargar imagen"; }
